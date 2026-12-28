@@ -1,5 +1,7 @@
 # crimp
 
+**[Play it in your browser](https://neilcharles.github.io/crimp/)**, on a computer, phone or tablet.
+
 A 3D browser climbing game built with three.js (bundled in `vendor/`, so there's no build step and it runs offline).
 
 ## Run
