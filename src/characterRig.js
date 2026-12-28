@@ -54,6 +54,9 @@ export class CharacterRig {
     this.scene = scene;
     this.ready = false;
     this.time = 0;
+    this.breathPhase = 0;
+    this.tired = 0;
+    this.lastStamina = 100;
     this.detail = true;
     this.ringScale = 1; // made bigger for touch, so a finger doesn't hide it
     this.lookQ = new THREE.Quaternion();
@@ -238,14 +241,18 @@ export class CharacterRig {
     const q = (doll ? doll.pelvisQuat : climber.torsoQuat).clone().multiply(R_PI);
     model.quaternion.copy(q);
     model.position.copy(doll ? doll.hips : climber.body).sub((doll ? this.hipsLocal : this.centerLocal).clone().multiplyScalar(S).applyQuaternion(q));
-    if (climbing && climber.stamina < 35) { // shiver when nearly spent
+    const tiring = climber.stamina < this.lastStamina;
+    this.lastStamina = climber.stamina;
+    if (climbing && tiring && climber.stamina < 35) { // shiver when nearly spent, but not while recovering
       const s = 0.004 * (1 - climber.stamina / 35);
       model.position.x += (Math.random() - 0.5) * s;
       model.position.y += (Math.random() - 0.5) * s;
     }
     // Breathing: a small rhythmic flex of the mid spine, quicker when tired.
-    const tired = climbing ? 1 - climber.stamina / 100 : 0;
-    const breath = Math.sin(t * (2 + 3 * tired)) * (0.015 + 0.02 * tired);
+    // The phase adds up frame by frame: time x rate would leap about whenever the rate changed.
+    this.tired += ((climbing ? 1 - climber.stamina / 100 : 0) - this.tired) * (1 - Math.exp(-dt * 1.5));
+    this.breathPhase += dt * (2 + 3 * this.tired);
+    const breath = Math.sin(this.breathPhase) * (0.015 + 0.02 * this.tired);
     for (const { bone, bind } of this.back) bone.quaternion.copy(bind);
     if (!doll) this.spine.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), breath));
     this.head.quaternion.copy(this.headBind);
