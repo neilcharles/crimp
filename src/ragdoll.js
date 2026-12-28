@@ -12,6 +12,7 @@ const AIR = 0.12;            // air drag per second on the body; hands and feet 
 const LIMB_AIR = 0.5;
 const SIDE_AIR = 1.0;        // extra sideways drag, so he lands at the foot of the cliff
 const BOUNCE = 0.12;         // speed kept when something hits rock
+const MAX_RISE = 0.8;        // his body as a whole never rebounds faster than this (m/s): a few centimetres
 const FRICTION = 0.75;
 const SETTLE = 4;            // once down, how quickly the leftover movement dies away (per second, growing each second)
 const EASE = 1.0;            // a climbing pose can exceed the limits here; they close in this fast (m/s) so nothing snaps
@@ -181,11 +182,32 @@ export class Ragdoll {
       }
       if (fade < 1) p.pos.lerpVectors(p.prev, p.pos, fade);
     }
+    this.#loseEnergy();
     if (!this.landed) return;
     this.landedTime += STEP;
     const low = (p) => p.pos.y - this.groundY(p.pos.x, p.pos.z) < LYING;
     if (this.landedTime > TOPPLE_TIME || (low(this.waist) && low(this.sl) && low(this.sr))) this.lyingTime += STEP;
     this.resting = this.lyingTime > STILL_BY;
+  }
+
+  /**
+   * Pushing joints back inside their limits and body parts out of the rock moves them, which would carry on as speed and
+   * fling him into the air. Nothing here can add energy to a limp body, so slow him to no more than he had before.
+   */
+  #loseEnergy() {
+    let before = 0, after = 0;
+    for (const p of this.points) {
+      before += p.fall.lengthSq() / p.w;
+      after += p.pos.distanceToSquared(p.prev) / p.w;
+    }
+    if (after > before) {
+      const keep = Math.sqrt(before / after);
+      for (const p of this.points) p.prev.lerpVectors(p.pos, p.prev, keep);
+    }
+    let mass = 0, rise = 0;
+    for (const p of this.points) { mass += 1 / p.w; rise += (p.pos.y - p.prev.y) / p.w; }
+    const excess = rise / mass - MAX_RISE * STEP;
+    if (excess > 0) for (const p of this.points) p.prev.y += excess;
   }
 
   /** Hitting the ground takes the strength out of him: the limbs buckle. */
