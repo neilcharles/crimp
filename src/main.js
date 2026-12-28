@@ -38,7 +38,7 @@ const climber = new Climber(wall, groundY);
 const rig = new CharacterRig(scene);
 const bests = LEVELS.map(() => 0);
 // `?debug` exposes the game objects on window for testing from the console.
-if (new URLSearchParams(location.search).has('debug')) window.game = { climber, get wall() { return wall; }, camera, scene, rig };
+if (new URLSearchParams(location.search).has('debug')) window.game = { climber, get wall() { return wall; }, camera, scene, rig, get touch() { return touch; } };
 
 // ---- Post-processing (high quality only) ------------------------------------------
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
@@ -175,6 +175,10 @@ addEventListener('resize', () => {
   composer.setSize(innerWidth, innerHeight);
 });
 
+for (const badge of document.querySelectorAll('.limb')) {
+  badge.addEventListener('pointerdown', () => { climber.select(badge.dataset.limb); touch.prefer(badge.dataset.limb); });
+}
+
 // ---- HUD --------------------------------------------------------------------------
 const hud = {
   height: document.getElementById('height'),
@@ -184,11 +188,14 @@ const hud = {
   limbs: [...document.querySelectorAll('.limb')],
 };
 
+/** Only touches the page when the text changes: replacing it every frame can make a browser lose a tap on it. */
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
 function updateHud() {
   const best = (bests[level] = Math.max(bests[level], climber.height));
   const next = LEVELS[level + 1];
-  hud.height.textContent = `${climber.height.toFixed(1)} m`;
-  hud.best.textContent = `${best.toFixed(1)} m`;
+  setText(hud.height, `${climber.height.toFixed(1)} m`);
+  setText(hud.best, `${best.toFixed(1)} m`);
   const s = climber.stamina;
   hud.stamina.style.width = `${s}%`;
   hud.stamina.style.background = s > 50 ? '#6fd36f' : s > 20 ? '#e6c84a' : '#e05a4a';
@@ -198,13 +205,13 @@ function updateHud() {
     const cost = climber.effort[limb.name];
     el.style.background = limb.hold && cost !== undefined ? `hsla(${120 * (1 - Math.min(1, cost / 6))}, 65%, 45%, 0.55)` : '';
     const candidate = climber.selected === limb.name ? climber.grabCandidate : null;
-    el.querySelector('.hold').textContent = limb.hold ? limb.hold.type : candidate ? `→ ${candidate.type}` : '';
+    setText(el.querySelector('.hold'), limb.hold ? limb.hold.type : candidate ? `→ ${candidate.type}` : '');
     el.classList.toggle('selected', climber.selected === limb.name);
   }
   const again = touching ? 'tap to retry' : 'press R';
-  hud.message.textContent =
+  setText(hud.message,
     climber.state === 'fallen' ? `You fell from ${climber.fallFrom.toFixed(1)} m — ${again}` :
-    climber.state === 'summit' ? (next ? `Topped out! Next: ${next.height} m` : `Summit! ${touching ? 'Tap' : 'Press R'} to climb it again`) : '';
+    climber.state === 'summit' ? (next ? `Topped out! Next: ${next.height} m` : `Summit! ${touching ? 'Tap' : 'Press R'} to climb it again`) : '');
 }
 
 // Loading screen: hide once every texture and the HDRI have arrived.

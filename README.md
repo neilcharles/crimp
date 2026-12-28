@@ -38,7 +38,8 @@ On a phone or tablet:
 
 | Touch | Action |
 | --- | --- |
-| Drag a hand or foot | Move that limb; it follows your finger at its normal speed |
+| Drag a hand or foot | Move that limb; it follows your finger at its normal speed. Dragging the forearm or shin works too, which is how to choose between two limbs on one hold |
+| Tap a limb's badge in the panel | Choose that limb for your next drag |
 | Lift your finger | Grab the hold under the limb |
 | Drag anywhere else | Orbit the camera |
 | Pinch | Zoom |

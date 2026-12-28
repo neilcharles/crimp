@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { surfaceZ, HOLD_Z } from './wall.js';
 
-const GRAB_PX = 56;       // a touch this close (CSS px) to a hand or foot picks it up
+const GRAB_PX = 56;       // a touch this close (CSS px) to a hand or foot, or its forearm or shin, picks it up
+const MATCHED_PX = 10;    // hands or feet this close together on screen count as sharing a hold
+const TIE_PX = 4;         // limbs this evenly matched are told apart by which side of the hold was touched
 const DRAG_PX = 8;        // the finger must move this far before the limb lets go, so a tap only selects it
 const CLOSE_ENOUGH = 0.01; // m from the finger's spot at which the limb stops
 const EASE_IN = 10;       // it slows down over the last 1/EASE_IN metres rather than overshooting
@@ -13,6 +15,7 @@ const EASE_IN = 10;       // it slows down over the last 1/EASE_IN metres rather
 export class TouchControls {
   constructor(element, camera, getClimber, { onSelect, onOrbit, onZoom, onFirstTouch }) {
     Object.assign(this, { element, camera, getClimber, onSelect, onOrbit, onZoom });
+    this.preferred = null;      // limb chosen from the panel, for the next drag
     this.drag = null;           // { id, name, x, y (finger), dx, dy (limb relative to finger), moved }
     this.looking = new Map();   // pointer id -> last position, for fingers that aren't on a limb
     const on = (type, fn) => element.addEventListener(type, (ev) => { if (ev.pointerType !== 'mouse') fn(ev); });
@@ -28,8 +31,12 @@ export class TouchControls {
     for (const type of ['gesturestart', 'dblclick']) document.addEventListener(type, (ev) => ev.preventDefault());
   }
 
+  /** Make the next touch near this limb pick it, whatever else is on the same hold. */
+  prefer(name) { this.preferred = name; }
+
   /** Forget the limb being dragged (he fell, topped out or restarted). */
   cancel() {
+    this.preferred = null;
     if (this.drag) this.looking.set(this.drag.id, { x: this.drag.x, y: this.drag.y });
     this.drag = null;
   }
@@ -39,18 +46,40 @@ export class TouchControls {
     return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
   }
 
+  /**
+   * The limb a touch is meant for, or null: the nearest hand or foot, or with none in range the nearest forearm or shin.
+   * Hands or feet matched on one hold are in the same place, so there too the forearm or shin tells them apart, and
+   * failing that the side of the hold that was touched.
+   */
+  #pick(climber, x, y) {
+    const found = Object.values(climber.limbs).map((limb) => {
+      const at = this.#onScreen(limb.target), joint = this.#onScreen(limb.mid);
+      const ex = joint.x - at.x, ey = joint.y - at.y;
+      const along = THREE.MathUtils.clamp(((x - at.x) * ex + (y - at.y) * ey) / (ex * ex + ey * ey || 1), 0, 1);
+      const toLimb = Math.hypot(at.x + ex * along - x, at.y + ey * along - y), toEnd = Math.hypot(at.x - x, at.y - y);
+      return { limb, at, toLimb, toEnd };
+    });
+    const preferred = found.find((f) => f.limb.name === this.preferred && f.toEnd < GRAB_PX);
+    if (preferred) return preferred;
+    const nearest = found.reduce((a, b) => (b.toEnd < a.toEnd ? b : a));
+    const matched = (f) => Math.hypot(f.at.x - nearest.at.x, f.at.y - nearest.at.y) < MATCHED_PX;
+    const [best, next] = found.filter(nearest.toEnd < GRAB_PX ? matched : (f) => f.toLimb < GRAB_PX)
+      .sort((a, b) => a.toLimb - b.toLimb);
+    if (!next || next.toLimb - best.toLimb > TIE_PX) return best ?? null;
+    const a = best.limb.def, b = next.limb.def;
+    const wantsBest = a.hand !== b.hand ? a.hand === (y < best.at.y) : a.side === Math.sign(x - best.at.x || a.side);
+    return wantsBest ? best : next;
+  }
+
   #down(ev) {
     const { clientX: x, clientY: y, pointerId: id } = ev;
     const climber = this.getClimber();
     if (!this.drag && !this.looking.size && climber.state === 'climbing') {
-      let best = null, bestD = GRAB_PX;
-      for (const limb of Object.values(climber.limbs)) {
-        const s = this.#onScreen(limb.target), d = Math.hypot(s.x - x, s.y - y);
-        if (d < bestD) { bestD = d; best = { id, name: limb.name, x, y, dx: s.x - x, dy: s.y - y, startX: x, startY: y, moved: false }; }
-      }
+      const best = this.#pick(climber, x, y);
       if (best) {
-        this.drag = best;
-        this.onSelect(best.name);
+        const { limb, at } = best;
+        this.drag = { id, name: limb.name, x, y, dx: at.x - x, dy: at.y - y, startX: x, startY: y, moved: false };
+        this.onSelect(limb.name);
         return;
       }
     }
@@ -62,6 +91,7 @@ export class TouchControls {
     if (drag?.id === id) {
       drag.x = x; drag.y = y;
       drag.moved ||= Math.hypot(x - drag.startX, y - drag.startY) > DRAG_PX;
+      if (drag.moved) this.preferred = null; // used up
       return;
     }
     const last = looking.get(id);
