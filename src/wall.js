@@ -1,16 +1,8 @@
 import * as THREE from 'three';
-import { getMaterials, makeRockGeometry, TEX_METRES } from './materials.js';
+import { getMaterials, TEX_METRES } from './materials.js';
+import { mulberry32 } from './random.js';
+import { buildTopScenery } from './scenery.js';
 import { addHoldSurface, pickHoldType } from './holds.js';
-
-// Small seeded RNG so the route is the same every run (change the seed for a new cliff).
-export function mulberry32(seed) {
-  return function () {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /**
  * Depth of the rock face (z) at a given x/y. The wall lies in the XY plane and faces +z.
@@ -156,18 +148,19 @@ export class Wall {
   }
 
   // ---- Visuals -----------------------------------------------------------------
-  buildMeshes(scene) {
+  /** `sunDir` points towards the sun, for the shadows painted on top. */
+  buildMeshes(scene, sunDir) {
     this.meshes = [];
     const mats = getMaterials();
     const rng = mulberry32(this.seed * 31 + 1);
     this.#buildFace(scene, mats);
-    this.#buildTop(scene, mats);
+    this.#buildTop(scene, mats, sunDir);
     this.#buildHoldMeshes(scene, mats, rng);
   }
 
   /** Takes the cliff out of the scene again. The materials are shared, so they stay. */
   removeMeshes() {
-    for (const mesh of this.meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+    for (const mesh of this.meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.dispose?.(); }
     this.meshes = [];
   }
 
@@ -196,7 +189,7 @@ export class Wall {
     this.face = geo;
   }
 
-  #buildTop(scene, mats) {
+  #buildTop(scene, mats, sunDir) {
     // The slope above the lip and the plateau behind it: rows close together at first, then ever wider.
     const depths = [];
     for (let i = 0; i < 16; i++) depths.push(LIP_DEPTH * (1 - Math.cos((i / 16) * Math.PI / 2)));
@@ -231,7 +224,8 @@ export class Wall {
       scene.add(mesh);
       this.meshes.push(mesh);
     }
-    this.#scatterStones(scene, mats);
+    const ground = (x, d) => new THREE.Vector3(x, plateauY(height, x, d), surfaceZ(x, topY(height, x)) - d);
+    this.meshes.push(...buildTopScenery(scene, mats, ground, this.seed, sunDir));
   }
 
   /** The face and the top meet along one row of vertices; give both the same normals so no seam shows. */
@@ -249,24 +243,6 @@ export class Wall {
       for (; k <= from + i; k += n) a.normal.setXYZ(k, v.x, v.y, v.z);
     }
     a.normal.needsUpdate = true;
-  }
-
-  #scatterStones(scene, mats) {
-    const rng = mulberry32(this.seed + 3000), count = 90;
-    const mesh = new THREE.InstancedMesh(makeRockGeometry(rng, { uvScale: 0.35 }), mats.rockPlain, count);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    for (let k = 0; k < count; k++) {
-      const d = 2.5 + Math.pow(rng(), 1.5) * 40;
-      const side = rng() < 0.5 ? -1 : 1, x = side * (this.corridor + 0.8 + rng() * (6 + d)); // his way stays clear
-      const r = 0.05 + Math.pow(rng(), 3) * (0.2 + d * 0.03);
-      s.set(r * (0.8 + rng() * 0.6), r * (0.5 + rng() * 0.4), r * (0.8 + rng() * 0.6));
-      p.set(x, plateauY(this.height, x, d) + s.y * 0.3, surfaceZ(x, topY(this.height, x)) - d);
-      q.setFromEuler(new THREE.Euler(rng() * 0.5, rng() * Math.PI * 2, rng() * 0.5));
-      mesh.setMatrixAt(k, m.compose(p, q, s));
-    }
-    mesh.castShadow = mesh.receiveShadow = true;
-    scene.add(mesh);
-    this.meshes.push(mesh);
   }
 
   /** Holds are merged into bands up the wall, so only the ones near the camera are drawn. */

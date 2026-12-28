@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HOLD_TYPES } from './holds.js';
+import { Outfit } from './outfit.js';
 import { LIMB_DEFS, MODEL_SCALE, solveTwoBone } from './climber.js';
 
 const S = MODEL_SCALE;
@@ -18,9 +19,8 @@ const CHAINS = {
   rightFoot: { upper: 'thigh_r', lower: 'calf_r', end: 'foot_r', tip: 'ball_r' },
 };
 const FINGERS = ['index', 'middle', 'ring', 'pinky', 'thumb'];
-// Garment tints (linear RGB, multiplied over the asset textures): a faded teal tee and stone cargo pants.
-// The trouser texture is nearly black, so its tint is well above 1.
-const TINTS = { 't-shirt': [0.45, 0.95, 1.05], cargo_pants: [7.5, 6.3, 5.2] };
+// Tint for the trousers (linear RGB, multiplied over their texture, which is nearly black): stone.
+const TINTS = { cargo_pants: [7.5, 6.3, 5.2] };
 
 /** Rotation that takes local axes (a, b) onto world axes (A, B); a→A exactly, b→B as closely as possible. */
 function frameRotation(a, b, A, B, out = new THREE.Quaternion()) {
@@ -54,6 +54,7 @@ export class CharacterRig {
     this.scene = scene;
     this.ready = false;
     this.time = 0;
+    this.detail = true;
     this.ringScale = 1; // made bigger for touch, so a finger doesn't hide it
     this.lookQ = new THREE.Quaternion();
     this.grip = { leftHand: 0, rightHand: 0 };
@@ -153,7 +154,8 @@ export class CharacterRig {
       this.hiRange[name] = new THREE.Vector2(Math.min(...ids), Math.max(...ids));
     }
 
-    this.#addChalkBag();
+    this.outfit = new Outfit(this.scene, this.skinnedMeshes, b.pelvis, S);
+    this.outfit.setDetail(this.detail);
     this.ready = true;
   }
 
@@ -198,27 +200,21 @@ export class CharacterRig {
     }
   }
 
-  #addChalkBag() {
-    const lathe = (pts) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 16);
-    const fabric = new THREE.MeshPhysicalMaterial({ color: 0x3b4636, roughness: 0.95, sheen: 0.7, sheenColor: 0xa8b8a0 });
-    const chalk = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 1 });
-    const bag = new THREE.Group();
-    const pouch = new THREE.Mesh(lathe([[0.001, -0.05], [0.04, -0.048], [0.046, -0.02], [0.045, 0.03], [0.042, 0.045], [0.001, 0.045]]), fabric);
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.006, 6, 16), chalk);
-    lip.position.y = 0.045; lip.rotation.x = Math.PI / 2;
-    for (const m of [pouch, lip]) { m.castShadow = true; bag.add(m); }
-    // Attach to the pelvis bone, given a point in model space (bind pose, model at the origin).
-    const pelvis = this.bones.pelvis;
-    const place = (obj, modelPoint) => {
-      pelvis.add(obj);
-      obj.position.copy(pelvis.worldToLocal(modelPoint.clone().multiplyScalar(S)));
-      obj.quaternion.copy(worldQuat(pelvis).invert());
-      obj.scale.setScalar(1 / S);
-    };
-    place(bag, new THREE.Vector3(0.05, 0.95, -0.14)); // back of the waist (model -z)
+  update(climber, dt) {
+    this.#pose(climber, dt);
+    if (!this.ready) return;
+    this.model.updateMatrixWorld(true);
+    const { x, y, z } = climber.ragdoll ? climber.ragdoll.hips : climber.body;
+    this.outfit.update(dt, { x, y, z, floor: climber.groundY }, !!climber.ragdoll);
   }
 
-  update(climber, dt) {
+  /** High detail simulates all his clothes; low leaves the trousers stiff. */
+  setDetail(high) {
+    this.detail = high;
+    this.outfit?.setDetail(high);
+  }
+
+  #pose(climber, dt) {
     this.time += dt;
     const t = this.time;
     const climbing = climber.state === 'climbing';

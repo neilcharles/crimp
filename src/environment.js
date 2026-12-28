@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getMaterials, makeRockGeometry } from './materials.js';
-import { gridGeometry, mulberry32 } from './wall.js';
+import { gridGeometry } from './wall.js';
+import { mulberry32 } from './random.js';
 import { buildMountains, mountainY, ringAmount, RING_INNER } from './mountains.js';
 import { installHaze } from './haze.js';
 

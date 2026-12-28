@@ -17,11 +17,16 @@ function tex(file, srgb = false) {
  * Hides obvious texture repetition: blends the base albedo sample with a second sample that is
  * rotated and at a larger scale, using a smooth low-frequency mask.
  */
-function antiTile(material, { fadeTo = null, fadeRange = [15, 90], sides = false } = {}) {
+function antiTile(material, { fadeTo = null, fadeRange = [15, 90], sides = false, farTile = 0 } = {}) {
   // `fadeTo`: the texture's average linear albedo. With distance the albedo, normal and AO maps fade
   // to flat, which removes the moiré and stretched streaks a tiled texture makes far away.
   const fadeDecl = fadeTo ? `float distFade = smoothstep( ${fadeRange.map((v) => v.toFixed(1)).join(', ')}, length( vViewPosition ) );` : '';
-  const fadeAlbedo = fadeTo
+  // `farTile`: rather than going flat, swap to the same texture this many times bigger, which keeps some pattern far off.
+  const fadeAlbedo = farTile
+    ? `vec2 uvFar = mat2( 0.6, 0.8, -0.8, 0.6 ) * vMapUv / ${farTile.toFixed(1)};
+       vec3 far = mix( texture2D( map, uvFar ).rgb, texture2D( map, uvFar.yx * 0.37 + 0.4 ).rgb, 0.45 );
+       diffuseColor.rgb = mix( diffuseColor.rgb, diffuse * far, distFade );`
+    : fadeTo
     ? `diffuseColor.rgb = mix( diffuseColor.rgb, diffuse * vec3( ${fadeTo.map((v) => v.toFixed(3)).join(', ')} ), distFade );`
     : '';
   // `sides`: for the cliff, whose texture is projected straight on (uv = xy / tile). Where the rock turns away from
@@ -65,7 +70,7 @@ function antiTile(material, { fadeTo = null, fadeRange = [15, 90], sides = false
     }
     shader.fragmentShader = fs;
   };
-  material.customProgramCacheKey = () => 'antiTile' + (fadeTo ? 'Fade' + fadeRange : '') + (sides ? 'Sides' : '');
+  material.customProgramCacheKey = () => 'antiTile' + (fadeTo ? 'Fade' + fadeRange : '') + farTile + (sides ? 'Sides' : '');
   return material;
 }
 
@@ -98,9 +103,9 @@ export function getMaterials() {
       ...rockMaps, vertexColors: true, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1.3, 1.3),
     }), { sides: true }),
     // Same rock without vertex colours, for boulders (tinted per instance).
-    rockPlain: new THREE.MeshStandardMaterial({
+    rockPlain: antiTile(new THREE.MeshStandardMaterial({
       ...rockMaps, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1),
-    }),
+    }), { sides: true }),
     ground: antiTile(new THREE.MeshStandardMaterial({
       ...groundMaps, vertexColors: true, roughness: 1, metalness: 0,
     }), { fadeTo: [0.153, 0.112, 0.061] }),
@@ -109,7 +114,7 @@ export function getMaterials() {
   cache.soil = antiTile(new THREE.MeshStandardMaterial({
     ...groundMaps, vertexColors: true, roughness: 1, metalness: 0,
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-  }), { fadeTo: [0.153, 0.112, 0.061], fadeRange: [5, 32] });
+  }), { fadeTo: [0.153, 0.112, 0.061], fadeRange: [6, 26], farTile: 5 });
   return cache;
 }
 
@@ -117,21 +122,36 @@ export function getMaterials() {
  * A lumpy rock chunk: a subdivided icosahedron pushed around by smooth noise.
  * UVs are a planar projection in local units scaled by `uvScale`.
  */
-export function makeRockGeometry(rng, { uvScale = 0.3 } = {}) {
-  let g = new THREE.IcosahedronGeometry(1, 2);
+export function makeRockGeometry(rng, { uvScale = 0.3, detail = 2, cuts = 0 } = {}) {
+  let g = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute('uv');
   g.deleteAttribute('normal');
   g = mergeVertices(g);
   const pos = g.attributes.position;
   const [a, b, c, d] = [rng() * 10, rng() * 10, rng() * 10, rng() * 10];
+  // `cuts`: planes that slice the lump, for the flat faces and edges of broken rock. Such rocks are bedded in the ground:
+  // the lower half goes straight down, so no underside shows on a slope.
+  const planes = Array.from({ length: cuts }, () => {
+    const z = rng(), t = rng() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+    return { n: new THREE.Vector3(r * Math.cos(t), z, r * Math.sin(t)), at: 0.58 + rng() * 0.28 };
+  });
   const uv = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (cuts && y < 0) { const out = Math.min(4, 1 / Math.hypot(x, z, 1e-6)); x *= out; z *= out; }
     const n = 1
       + 0.22 * Math.sin(x * 2.7 + a) * Math.sin(y * 2.9 + b) * Math.sin(z * 3.1 + c)
       + 0.09 * Math.sin(x * 6.3 + d + y * 4.7)
       + 0.05 * Math.sin(y * 9.1 - z * 7.3 + a);
     x *= n; y *= n; z *= n;
+    for (const { n: f, at } of planes) {
+      const over = (x * f.x + y * f.y + z * f.z - at) * 0.92;
+      if (over > 0) { x -= f.x * over; y -= f.y * over; z -= f.z * over; }
+    }
+    if (cuts) {
+      const rough = 1 + 0.025 * Math.sin(x * 11 + a) * Math.sin(y * 13 + b) + 0.015 * Math.sin(z * 19 + x * 7 + c);
+      x *= rough; y *= rough; z *= rough;
+    }
     pos.setXYZ(i, x, y, z);
     uv[i * 2] = x * uvScale + a;
     uv[i * 2 + 1] = (y + z * 0.5) * uvScale + b;

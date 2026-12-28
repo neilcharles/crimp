@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Wall, plateauY, surfaceZ } from './wall.js';
 import { Climber } from './climber.js';
 import { CharacterRig } from './characterRig.js';
-import { Environment, groundY } from './environment.js';
+import { Environment, groundY, SUN_DIR } from './environment.js';
 import { LEVELS } from './levels.js';
 import { Input } from './input.js';
 import { TouchControls } from './touch.js';
@@ -33,7 +33,7 @@ const savedLevel = Math.floor(Number(localStorage.getItem('level'))) || 0;
 let unlocked = Math.min(Math.max(savedLevel, 0), LEVELS.length - 1);
 let level = unlocked, summitTime = 0;
 let wall = new Wall(LEVELS[level]);
-wall.buildMeshes(scene);
+wall.buildMeshes(scene, SUN_DIR);
 const climber = new Climber(wall, groundY);
 const rig = new CharacterRig(scene);
 const bests = LEVELS.map(() => 0);
@@ -48,6 +48,12 @@ composer.addPass(new RenderPass(scene, camera));
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.5, scale: 1.2 });
 gtao.blendIntensity = 0.85;
+// Foliage is flat cards with see-through gaps, which this pass can't see through, so it skips them.
+const { overrideVisibility } = gtao;
+gtao.overrideVisibility = function () {
+  overrideVisibility.call(this);
+  scene.traverse((o) => { if (o.userData.cutOut) o.visible = false; });
+};
 composer.addPass(gtao);
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.12, 0.5, 0.95));
 composer.addPass(new OutputPass());
@@ -62,6 +68,7 @@ function applyQuality() {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
   env.setQuality(highQuality);
+  rig.setDetail(highQuality);
   document.getElementById('quality').textContent = highQuality ? 'High' : 'Low';
 }
 applyQuality();
@@ -99,7 +106,7 @@ function startLevel(i) {
     level = i;
     wall.removeMeshes();
     wall = new Wall(LEVELS[level]);
-    wall.buildMeshes(scene);
+    wall.buildMeshes(scene, SUN_DIR);
   }
   climber.reset(wall);
   touch.cancel();

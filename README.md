@@ -74,6 +74,12 @@ Gameplay and visuals are kept separate, so the gameplay classes run headless (e.
 - `src/environment.js`: HDRI sky and sun, terrain (`groundY`), boulders, trees
 - `src/mountains.js`: the mountain ring: branching-ridge height function, polar mesh (dense only where the camera can look), baked sun shadows, per-pixel rock/grass/forest/snow
 - `src/haze.js`: replaces three.js's fog with height-dependent, bluish haze
+- `src/scenery.js`: rocks, trees, grass and painted shadows on top of the cliff
+- `src/plants.js`: the spruce and grass models and their cut-out textures
+- `src/random.js`: seeded random numbers
+- `src/cloth.js`: cloth simulation for anything worn over the bones
+- `src/outfit.js`: his shirt, trousers and belt (the trousers are only simulated on High)
+- `src/chalkBag.js`: the soft, swinging chalk bag
 - `src/materials.js`: shared PBR materials (with anti-tiling and distance fade) and the rock-chunk generator
 - `src/input.js`: keyboard state
 - `src/touch.js`: touch controls: dragging limbs, orbit, pinch zoom
