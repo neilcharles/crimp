@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>crimp</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 29 13 6l6 11 3-5 8 17z' fill='%23b5794f'/%3E%3Cpath d='M13 6l-4 8.500 4-1.500 3 1.500z' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loading"><div>crimp</div><span>0%</span></div>
+  <div id="hud">
+    <div class="row"><span class="label">Climb</span><div id="levels"></div></div>
+    <div class="row"><span class="label">Height</span><span id="height">0.0 m</span></div>
+    <div class="row"><span class="label">Best</span><span id="best">0.0 m</span></div>
+    <div class="row"><span class="label">Stamina</span><div class="bar"><div id="stamina"></div></div></div>
+    <div id="limbs">
+      <div class="limb" data-limb="leftHand"><kbd>Q</kbd>L hand<span class="hold"></span></div>
+      <div class="limb" data-limb="rightHand"><kbd>E</kbd>R hand<span class="hold"></span></div>
+      <div class="limb" data-limb="leftFoot"><kbd>Z</kbd>L foot<span class="hold"></span></div>
+      <div class="limb" data-limb="rightFoot"><kbd>X</kbd>R foot<span class="hold"></span></div>
+    </div>
+    <label class="row quality"><span class="label">Difficulty</span>
+      <input id="difficulty" type="range" min="0" max="2" step="1" value="2" /><span id="difficulty-name">Hard</span></label>
+    <div class="row quality"><button id="graphics"><kbd>G</kbd>Graphics: <span id="quality">High</span></button>
+      <button id="restart"><kbd>R</kbd>Restart</button></div>
+  </div>
+  <div id="message"></div>
+  <div class="help for-touch">drag a hand or foot, lift to grab &nbsp;·&nbsp; drag elsewhere to look &nbsp;·&nbsp; pinch to zoom</div>
+  <div class="help for-keys">
+    <kbd>Q</kbd><kbd>E</kbd> hands &nbsp; <kbd>Z</kbd><kbd>X</kbd> feet &nbsp;
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move limb &nbsp; release over a hold to grab &nbsp;
+    drag to look &nbsp; <kbd>R</kbd> restart
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
